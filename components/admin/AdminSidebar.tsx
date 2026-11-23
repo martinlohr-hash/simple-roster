@@ -10,7 +10,6 @@ import {
   IconDownload,
   IconSettings,
   IconUser,
-  IconBug,
   IconLogout,
   IconUmbrella,
   IconBrain,
@@ -25,12 +24,11 @@ function getInitials(name: string): string {
 type Props = {
   userName: string
   userRole: string
-  openBugCount?: number
   pendingVacationCount?: number
   unconfirmedDaysCount?: number
 }
 
-export default function AdminSidebar({ userName, userRole, openBugCount, pendingVacationCount, unconfirmedDaysCount }: Props) {
+export default function AdminSidebar({ userName, userRole, pendingVacationCount, unconfirmedDaysCount }: Props) {
   const [collapsed, setCollapsed] = useState(false)
   const initials = getInitials(userName)
   const roleLabel = userRole === 'SUPER_ADMIN' ? 'Super-Admin' : userRole === 'ADMIN' ? 'Administrator' : 'Mitarbeiter'
@@ -69,7 +67,6 @@ export default function AdminSidebar({ userName, userRole, openBugCount, pending
         <NavLink href="/admin/vacations" icon={<IconUmbrella size={16} stroke={1.75} />} collapsed={collapsed} badge={pendingVacationCount}>Urlaub</NavLink>
         <NavLink href="/admin/export" icon={<IconDownload size={16} stroke={1.75} />} collapsed={collapsed}>Export</NavLink>
         <NavLink href="/admin/settings" icon={<IconSettings size={16} stroke={1.75} />} collapsed={collapsed}>Einstellungen</NavLink>
-        <NavLink href="/admin/bugs" icon={<IconBug size={16} stroke={1.75} />} collapsed={collapsed} badge={openBugCount}>Fehlerberichte</NavLink>
         {userRole === 'SUPER_ADMIN' && (
           <>
             <div className="my-1.5 border-t border-gray-100" />

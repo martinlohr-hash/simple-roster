@@ -5,6 +5,8 @@ import { addDays, differenceInMonths, endOfMonth, endOfWeek, format, parseISO, s
 import { de } from 'date-fns/locale'
 import { prisma } from '@/lib/db'
 import { shiftDurationHours } from '@/lib/timeUtils'
+import { computeDaysUserHours, daysInRangeInclusive } from '@/lib/dayHours'
+import { calcLaborCost } from '@/lib/calculations'
 import EmployeeProfileCard, { type ProfileCardData } from '@/components/admin/EmployeeProfileCard'
 import { updateEmployee } from '@/app/actions/employees'
 import { getSession } from '@/app/actions/auth'
@@ -39,7 +41,8 @@ export default async function EmployeeDetailPage({ params, searchParams }: Props
   const rangeStart = weekStart < monthStart ? weekStart : monthStart
   const rangeEnd = weekEnd > monthEnd ? weekEnd : monthEnd
 
-  const [user, locations, vacations, balances, rangeShifts, upcoming] = await Promise.all([
+  const yearStr = todayStr.slice(0, 4)
+  const [user, locations, vacations, balances, rangeShifts, upcoming, yearUserHours] = await Promise.all([
     prisma.user.findUnique({ where: { id } }),
     prisma.location.findMany({ orderBy: { sortOrder: 'asc' } }),
     prisma.vacationRequest.findMany({
@@ -58,8 +61,13 @@ export default async function EmployeeDetailPage({ params, searchParams }: Props
       orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
       take: 4,
     }),
+    // Ist-Stunden im laufenden Jahr aus derselben Quelle wie Lohnkosten-Seite/Export
+    // (Stempel + Fallback für unbestempelte Schichten, Pausen abgezogen)
+    computeDaysUserHours(daysInRangeInclusive(`${yearStr}-01-01`, todayStr)),
   ])
   if (!user) notFound()
+
+  const yearHours = Object.values(yearUserHours).reduce((sum, day) => sum + (day[id] ?? 0), 0)
 
   const vacationYears = buildVacationYears(user, vacations, balances)
 
@@ -106,6 +114,9 @@ export default async function EmployeeDetailPage({ params, searchParams }: Props
     monthHours: hoursOf(monthStart, monthEnd),
     monthMax: user.maxHoursMonth ?? null,
     monthLabel: format(today, 'LLLL', { locale: de }),
+    yearLabel: yearStr,
+    yearHours,
+    yearCost: calcLaborCost(yearHours, user.hourlyRate, user.overheadPercent),
     vacationRemaining: year ? year.remaining : null,
     vacationEntitlement: year ? year.entitlement : null,
     vacationPending: year ? year.pending : 0,

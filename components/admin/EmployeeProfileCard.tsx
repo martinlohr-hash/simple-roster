@@ -15,6 +15,9 @@ export type ProfileCardData = {
   monthHours: number
   monthMax: number | null
   monthLabel: string // z. B. "Oktober"
+  yearLabel: string // z. B. "2026"
+  yearHours: number // Ist-Stunden 1.1. bis heute
+  yearCost: number // Lohnkosten inkl. Nebenkosten
   vacationRemaining: number | null
   vacationEntitlement: number | null
   vacationPending: number
@@ -158,7 +161,7 @@ export default function EmployeeProfileCard({
       </div>
 
       {/* Kennzahlen */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <Tile
           label="Diese Woche"
           value={fmt(data.weekHours)}
@@ -176,6 +179,13 @@ export default function EmployeeProfileCard({
           hint={monthUse ? monthUse.text : 'geplant'}
           hintClass={monthUse?.cls}
           barColor={monthUse?.bar ?? NEUTRAL}
+        />
+        <Tile
+          label={`Gearbeitet ${data.yearLabel}`}
+          value={fmt(data.yearHours)}
+          unit="h"
+          hint={`${data.yearCost.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })} Lohnkosten`}
+          barColor={NEUTRAL}
         />
         <Tile
           label="Resturlaub"

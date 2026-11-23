@@ -5,17 +5,19 @@ import { useRouter } from 'next/navigation'
 
 type Location = { id: string; name: string }
 
-export default function CostsFilter({ locations, defaults }: { locations: Location[]; defaults: { period: string; from: string; to: string; locationId: string } }) {
+export default function CostsFilter({ locations, defaults }: { locations: Location[]; defaults: { period: string; from: string; to: string; locationId: string; includeLeft: boolean } }) {
   const router = useRouter()
   const [period, setPeriod] = useState(defaults.period)
   const [from, setFrom] = useState(defaults.from)
   const [to, setTo] = useState(defaults.to)
   const [locationId, setLocationId] = useState(defaults.locationId)
+  const [includeLeft, setIncludeLeft] = useState(defaults.includeLeft)
 
-  function go(next: { period?: string; from?: string; to?: string; locationId?: string }) {
+  function go(next: { period?: string; from?: string; to?: string; locationId?: string; includeLeft?: boolean }) {
     const p = next.period ?? period
     const l = next.locationId ?? locationId
     const params = new URLSearchParams({ period: p, locationId: l })
+    if (next.includeLeft ?? includeLeft) params.set('alle', '1')
     if (p === 'custom') {
       params.set('from', next.from ?? from)
       params.set('to', next.to ?? to)
@@ -59,6 +61,15 @@ export default function CostsFilter({ locations, defaults }: { locations: Locati
         <option value="">Alle Standorte</option>
         {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
       </select>
+      <label className="inline-flex items-center gap-2 px-3 py-2 text-sm text-gray-700 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          checked={includeLeft}
+          onChange={(e) => { setIncludeLeft(e.target.checked); go({ includeLeft: e.target.checked }) }}
+          className="w-4 h-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+        />
+        inkl. ausgeschiedener Mitarbeiter
+      </label>
       {period === 'custom' && (
         <button
           onClick={() => go({})}

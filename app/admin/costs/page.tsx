@@ -9,12 +9,13 @@ import BudgetProgress from '@/components/admin/BudgetProgress'
 import { budgetLocationIds, budgetScopeLabel } from '@/lib/budgetScope'
 
 type Props = {
-  searchParams: Promise<{ from?: string; to?: string; period?: string; locationId?: string }>
+  searchParams: Promise<{ from?: string; to?: string; period?: string; locationId?: string; alle?: string }>
 }
 
 export default async function CostsPage({ searchParams }: Props) {
   const sp = await searchParams
   const period = sp.period || 'month'
+  const includeLeft = sp.alle === '1'
   const now = new Date()
 
   let from: Date, to: Date
@@ -63,10 +64,10 @@ export default async function CostsPage({ searchParams }: Props) {
       },
       select: { userId: true, startTime: true, endTime: true, locationId: true },
     }),
-    prisma.user.findMany({
-      where: { OR: [{ endDate: null }, { endDate: { gte: new Date() } }] },
-      orderBy: { name: 'asc' },
-    }),
+    // Alle MA laden – auch ausgeschiedene haben im Zeitraum Kosten verursacht.
+    // Ob sie in der Tabelle erscheinen, entscheidet der Schalter (includeLeft);
+    // das Budget zählt sie immer mit.
+    prisma.user.findMany({ orderBy: { name: 'asc' } }),
     prisma.location.findMany({ orderBy: { sortOrder: 'asc' } }),
     showBudget
       ? prisma.budget.findUnique({
@@ -90,6 +91,7 @@ export default async function CostsPage({ searchParams }: Props) {
 
   type UserStats = {
     name: string
+    left: boolean
     plannedHours: number
     plannedCost: number
     hours: number
@@ -98,7 +100,8 @@ export default async function CostsPage({ searchParams }: Props) {
   }
   const byUser: Record<string, UserStats> = {}
   for (const user of users) {
-    byUser[user.id] = { name: user.name, plannedHours: 0, plannedCost: 0, hours: 0, cost: 0, light: 'green' }
+    const left = !!user.endDate && user.endDate < now
+    byUser[user.id] = { name: user.name, left, plannedHours: 0, plannedCost: 0, hours: 0, cost: 0, light: 'green' }
   }
   const rateById = new Map(users.map((u) => [u.id, { rate: u.hourlyRate, overhead: u.overheadPercent }]))
   // Ist-Stunden aus derselben kanonischen Quelle wie Dienstplan/Freigabe/Export
@@ -126,10 +129,18 @@ export default async function CostsPage({ searchParams }: Props) {
     stats.light = getTrafficLight(Math.max(stats.plannedHours, stats.hours), user?.maxHoursMonth)
   }
 
-  const totalPlannedHours = Object.values(byUser).reduce((s, u) => s + u.plannedHours, 0)
-  const totalPlannedCost = Object.values(byUser).reduce((s, u) => s + u.plannedCost, 0)
-  const totalHours = Object.values(byUser).reduce((s, u) => s + u.hours, 0)
-  const totalCost = Object.values(byUser).reduce((s, u) => s + u.cost, 0)
+  // Ausgeschiedene nur mit Schalter – und dann nur, wenn sie im Zeitraum
+  // überhaupt Stunden hatten (sonst Liste voller Nullzeilen).
+  const allStats = Object.values(byUser)
+  const hasActivity = (u: UserStats) => u.plannedHours > 0 || u.hours > 0
+  const rows = allStats.filter((u) => !u.left || (includeLeft && hasActivity(u)))
+  const hiddenLeft = includeLeft ? [] : allStats.filter((u) => u.left && hasActivity(u))
+  const hiddenLeftCost = hiddenLeft.reduce((s, u) => s + u.cost, 0)
+
+  const totalPlannedHours = rows.reduce((s, u) => s + u.plannedHours, 0)
+  const totalPlannedCost = rows.reduce((s, u) => s + u.plannedCost, 0)
+  const totalHours = rows.reduce((s, u) => s + u.hours, 0)
+  const totalCost = rows.reduce((s, u) => s + u.cost, 0)
   // Budget-Werte: nur Standorte ohne Event (Plan-Schichten des Zeitraums laden wir
   // ohne Filter nach, falls oben auf einen Standort gefiltert ist).
   const budgetLocIds = new Set(budgetLocationIds(locations))
@@ -174,11 +185,19 @@ export default async function CostsPage({ searchParams }: Props) {
           from: sp.from || format(from, 'yyyy-MM-dd'),
           to: sp.to || format(to, 'yyyy-MM-dd'),
           locationId: sp.locationId || '',
+          includeLeft,
         }}
       />
 
       <p className="text-sm text-gray-500 mb-4">
         {format(from, 'd. MMM', { locale: de })} – {format(to, 'd. MMM yyyy', { locale: de })}
+        {hiddenLeft.length > 0 && (
+          <span className="text-amber-700">
+            {' · '}
+            {hiddenLeft.length} ausgeschiedene{hiddenLeft.length === 1 ? 'r' : ''} MA mit{' '}
+            {hiddenLeftCost.toFixed(2)} € Ist-Kosten nicht enthalten
+          </span>
+        )}
       </p>
 
       {showBudget && (
@@ -239,9 +258,16 @@ export default async function CostsPage({ searchParams }: Props) {
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {Object.values(byUser).map((u) => (
+            {rows.map((u) => (
               <tr key={u.name} className="hover:bg-gray-50/50">
-                <td className="px-4 py-3 text-sm font-medium text-gray-900">{u.name}</td>
+                <td className="px-4 py-3 text-sm font-medium text-gray-900">
+                  {u.name}
+                  {u.left && (
+                    <span className="ml-2 inline-block rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">
+                      ausgeschieden
+                    </span>
+                  )}
+                </td>
                 <td className="px-4 py-3 text-sm text-gray-700 text-right">{u.plannedHours.toFixed(2)}h</td>
                 <td className="px-4 py-3 text-sm text-gray-700 text-right">{u.hours.toFixed(2)}h</td>
                 <td className="px-4 py-3 text-sm text-gray-700 text-right">{u.plannedCost.toFixed(2)} €</td>

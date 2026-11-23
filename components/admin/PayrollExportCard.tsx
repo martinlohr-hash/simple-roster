@@ -306,6 +306,14 @@ export default function PayrollExportCard({ rows, from, to, fromLabel, toLabel }
             onChange={(e) => setTips(e.target.value)}
             className={inputClass}
           />
+          <a
+            href="https://pos-admin.lsk.lightspeed.app/reports/sales-summary?customViewTab=default"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-800 hover:underline mt-1.5"
+          >
+            Trinkgeld in Lightspeed nachsehen (Umsatzübersicht) ↗
+          </a>
           <p className="text-xs text-gray-400 mt-1">
             Wird anteilig nach Stunden auf die ausgewählten MA verteilt.
             MA ohne Stunden im Zeitraum erscheinen nicht in der Datei.

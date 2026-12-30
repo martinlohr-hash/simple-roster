@@ -175,9 +175,9 @@ export default function EmployeeForm({ action, locations, defaults }: Props) {
         <Field label="Handynummer" name="phone" defaultValue={defaults?.phone ?? ''} placeholder="z.B. 0176 12345678" />
       </div>
 
-      <Field label="Straße und Hausnummer" name="street" defaultValue={defaults?.street ?? ''} placeholder="z.B. Isestraße 85" />
+      <Field label="Straße und Hausnummer" name="street" defaultValue={defaults?.street ?? ''} placeholder="z.B. Weidenallee 24a" />
       <div className="grid grid-cols-2 gap-4">
-        <Field label="PLZ" name="postalCode" defaultValue={defaults?.postalCode ?? ''} placeholder="z.B. 20149" />
+        <Field label="PLZ" name="postalCode" defaultValue={defaults?.postalCode ?? ''} placeholder="z.B. 20357" />
         <Field label="Ort" name="city" defaultValue={defaults?.city ?? ''} placeholder="z.B. Hamburg" />
       </div>
 

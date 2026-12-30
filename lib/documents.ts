@@ -11,13 +11,13 @@ export type Gender = 'MALE' | 'FEMALE' | 'DIVERSE' | null | undefined
 // ── Firmen-Stammdaten (Briefkopf/Fuß) ────────────────────────────────────
 export const COMPANY = {
   name: COMPANY_NAME,
-  street: 'Isestr. 85',
-  city: '20149 Hamburg',
+  street: 'Weidenallee 24a',
+  city: '20357 Hamburg',
   managingDirector: 'Martin Lohr',
   footerLines: [
     'Simple Sandwich Holding GmbH | HRB 194190',
     'Simple Sandwich Hamburg GmbH | HRB 194322',
-    'Isestr. 85 | 20149 Hamburg | hello@asimple.world',
+    'Weidenallee 24a | 20357 Hamburg | hello@asimple.world',
   ],
 }
 

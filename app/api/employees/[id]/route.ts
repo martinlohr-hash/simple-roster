@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import { decrypt, isAdmin, isSuperAdmin } from '@/lib/session'
 import { prisma } from '@/lib/db'
+import { recordWageChange } from '@/lib/wage'
 import bcrypt from 'bcryptjs'
 
 async function getAdminSession() {
@@ -68,6 +69,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     data.passwordHash = await bcrypt.hash(body.password, 10)
   }
 
+  const before = await prisma.user.findUnique({ where: { id }, select: { hourlyRate: true } })
   const user = await prisma.user.update({ where: { id }, data })
+  if (before) await recordWageChange(id, before.hourlyRate, data.hourlyRate as number)
   return NextResponse.json(user)
 }

@@ -1,3 +1,4 @@
+import { loadWageHistory, rateAt } from '@/lib/wage'
 import { startOfWeek, addDays, format, getISOWeek, getYear, getMonth, parseISO, startOfMonth, addMonths, setDate } from 'date-fns'
 import { de } from 'date-fns/locale'
 import { redirect } from 'next/navigation'
@@ -191,10 +192,12 @@ export default async function SchedulePage({ searchParams }: Props) {
     return sum + shiftDurationHours(s.startTime, s.endTime)
   }, 0)
   const userRateMap = Object.fromEntries(users.map((u) => [u.id, { hourlyRate: u.hourlyRate, overheadPercent: u.overheadPercent }]))
+  const wageHistory = await loadWageHistory()
+  const rateOn = (userId: string, day: string, fallback: number) => rateAt(wageHistory, userId, day, fallback)
   const plannedCost = budgetShifts.reduce((sum, s) => {
     const h = shiftDurationHours(s.startTime, s.endTime)
     const rates = s.userId ? userRateMap[s.userId] : null
-    return sum + (rates ? h * rates.hourlyRate * (1 + rates.overheadPercent / 100) : 0)
+    return sum + (rates ? h * rateOn(s.userId!, s.date.toISOString().slice(0, 10), rates.hourlyRate) * (1 + rates.overheadPercent / 100) : 0)
   }, 0)
   const budgetActual = weekBudget?.type === 'HOURS' ? plannedHours : plannedCost
   const budgetStatus = weekBudget ? getBudgetStatus(budgetActual, weekBudget.amount) : 'green'
@@ -208,10 +211,10 @@ export default async function SchedulePage({ searchParams }: Props) {
   const pastDaysInPeriod = daysInRange(monthStartStr, monthEndStr).filter((d) => d <= todayStr)
   const actualUserHours = pastDaysInPeriod.length > 0 ? await computeDaysUserHours(pastDaysInPeriod, [...budgetLocIds]) : {}
   let actualMonthCost = 0
-  for (const dayHours of Object.values(actualUserHours)) {
+  for (const [day, dayHours] of Object.entries(actualUserHours)) {
     for (const [userId, hours] of Object.entries(dayHours)) {
       const rates = userRateMap[userId]
-      if (rates) actualMonthCost += calcLaborCost(hours, rates.hourlyRate, rates.overheadPercent)
+      if (rates) actualMonthCost += calcLaborCost(hours, rateOn(userId, day, rates.hourlyRate), rates.overheadPercent)
     }
   }
   let plannedRemainingMonthCost = 0
@@ -221,7 +224,7 @@ export default async function SchedulePage({ searchParams }: Props) {
     if (day <= todayStr) continue
     const rates = userRateMap[s.userId]
     if (!rates) continue
-    plannedRemainingMonthCost += calcLaborCost(shiftDurationHours(s.startTime, s.endTime), rates.hourlyRate, rates.overheadPercent)
+    plannedRemainingMonthCost += calcLaborCost(shiftDurationHours(s.startTime, s.endTime), rateOn(s.userId, day, rates.hourlyRate), rates.overheadPercent)
   }
   const totalMonthCost = actualMonthCost + plannedRemainingMonthCost
   const hasMonthlyCostTarget = !!monthBudget && monthBudget.type === 'EUROS'

@@ -1,3 +1,4 @@
+import { loadWageHistory, rateAt } from '@/lib/wage'
 import { NextRequest, NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import { decrypt, isAdmin } from '@/lib/session'
@@ -67,37 +68,39 @@ export async function GET(request: NextRequest) {
             status: { not: 'CANCELLED' },
             ...(locationId ? { locationId } : {}),
           },
-          select: { userId: true, startTime: true, endTime: true },
+          select: { userId: true, date: true, startTime: true, endTime: true },
         })
       : []
 
     type Agg = { userId: string; name: string; hourlyRate: number; overheadPercent: number; hours: number; adjReasons: string[] }
+    // Eine Zeile je (MA, Stundenlohn): liegt eine Lohnerhöhung mitten im Zeitraum
+    // (z. B. 21.12.–20.01.), stehen die Stunden vor/nach dem Stichtag getrennt in der Tabelle.
+    const wageHistory = await loadWageHistory()
     const byUser = new Map<string, Agg>()
+    const lastKeyByUser = new Map<string, string>() // Bucket des jüngsten Tages je MA (Pausenabzug)
+    const lastDayByUser = new Map<string, string>()
+    const bucket = (u: { id: string; name: string; hourlyRate: number; overheadPercent: number }, day: string) => {
+      const rate = rateAt(wageHistory, u.id, day, u.hourlyRate)
+      const key = `${u.id}|${rate}`
+      let agg = byUser.get(key)
+      if (!agg) {
+        agg = { userId: u.id, name: u.name, hourlyRate: rate, overheadPercent: u.overheadPercent, hours: 0, adjReasons: [] }
+        byUser.set(key, agg)
+      }
+      if (day >= (lastDayByUser.get(u.id) ?? '')) {
+        lastDayByUser.set(u.id, day)
+        lastKeyByUser.set(u.id, key)
+      }
+      return agg
+    }
     for (const e of entries) {
       if (adminIds.has(e.userId)) continue
-      const agg = byUser.get(e.userId) ?? {
-        userId: e.userId,
-        name: e.user.name,
-        hourlyRate: e.user.hourlyRate,
-        overheadPercent: e.user.overheadPercent,
-        hours: 0,
-        adjReasons: [],
-      }
-      agg.hours += calcHours(e.checkinAt, e.checkoutAt!)
-      byUser.set(e.userId, agg)
+      bucket({ id: e.userId, name: e.user.name, hourlyRate: e.user.hourlyRate, overheadPercent: e.user.overheadPercent }, formatBerlin(e.checkinAt, 'yyyy-MM-dd')).hours +=
+        calcHours(e.checkinAt, e.checkoutAt!)
     }
     for (const s of adminShifts) {
       const u = adminUsers.find((a) => a.id === s.userId)!
-      const agg = byUser.get(u.id) ?? {
-        userId: u.id,
-        name: u.name,
-        hourlyRate: u.hourlyRate,
-        overheadPercent: u.overheadPercent,
-        hours: 0,
-        adjReasons: [],
-      }
-      agg.hours += shiftDurationHours(s.startTime, s.endTime)
-      byUser.set(u.id, agg)
+      bucket(u, s.date.toISOString().slice(0, 10)).hours += shiftDurationHours(s.startTime, s.endTime)
     }
 
     // Manuelle Lohn-Korrekturen für exakt diesen Zeitraum (z. B. vergessener Stempel,
@@ -115,17 +118,10 @@ export async function GET(request: NextRequest) {
     for (const adj of adjustments) {
       if (adminIds.has(adj.userId)) continue
       hasAdjustments = true
-      const agg = byUser.get(adj.userId) ?? {
-        userId: adj.userId,
-        name: adj.user.name,
-        hourlyRate: adj.user.hourlyRate,
-        overheadPercent: adj.user.overheadPercent,
-        hours: 0,
-        adjReasons: [],
-      }
+      // Korrektur gilt für den ganzen Zeitraum → zum Satz am Zeitraumende
+      const agg = bucket({ id: adj.userId, name: adj.user.name, hourlyRate: adj.user.hourlyRate, overheadPercent: adj.user.overheadPercent }, periodTo)
       agg.hours += adj.hours
       agg.adjReasons.push(adj.reason)
-      byUser.set(adj.userId, agg)
     }
 
     // Gesetzliche Pausenabzüge (§4 ArbZG, per "Tag freigeben" bestätigt) reduzieren
@@ -133,12 +129,12 @@ export async function GET(request: NextRequest) {
     const breakMinutesByUser = await getBreakMinutesByUser(periodFrom, periodTo)
     for (const [userId, minutes] of Object.entries(breakMinutesByUser)) {
       if (adminIds.has(userId)) continue
-      const agg = byUser.get(userId)
+      const agg = byUser.get(lastKeyByUser.get(userId) ?? '')
       if (!agg || minutes <= 0) continue
       agg.hours -= Math.min(agg.hours, minutes / 60)
     }
 
-    const aggs = [...byUser.values()].sort((a, b) => a.name.localeCompare(b.name, 'de'))
+    const aggs = [...byUser.values()].sort((a, b) => a.name.localeCompare(b.name, 'de') || a.hourlyRate - b.hourlyRate)
     const totalHours = aggs.reduce((sum, a) => sum + a.hours, 0)
     // Letzte Zeile bekommt den Rest, damit die Summe exakt dem eingegebenen Trinkgeld entspricht
     let assignedTips = 0
@@ -160,6 +156,7 @@ export async function GET(request: NextRequest) {
       return row
     })
   } else {
+    const wageHistory = await loadWageHistory()
     const totalHours = tips > 0
       ? entries.reduce((sum, e) => sum + calcHours(e.checkinAt, e.checkoutAt!), 0)
       : 0
@@ -189,7 +186,8 @@ export async function GET(request: NextRequest) {
       const key = `${e.userId}|${day}`
       const deductedMinutes = lastEntryIdByUserDay.get(key) === e.id ? breakMinutesByUserDay[key] : 0
       if (deductedMinutes) hours -= Math.min(hours, deductedMinutes / 60)
-      const cost = calcLaborCost(hours, e.user.hourlyRate, e.user.overheadPercent)
+      const rate = rateAt(wageHistory, e.userId, day, e.user.hourlyRate)
+      const cost = calcLaborCost(hours, rate, e.user.overheadPercent)
       const tipShare = tips > 0 && totalHours > 0
         ? parseFloat(((hours / totalHours) * tips).toFixed(2))
         : null
@@ -202,7 +200,7 @@ export async function GET(request: NextRequest) {
         Ausstempeln: formatBerlin(e.checkoutAt!, 'HH:mm'),
         'Ist-Stunden': parseFloat(hours.toFixed(2)),
         Standort: e.location.name,
-        'Stundenlohn (€)': e.user.hourlyRate,
+        'Stundenlohn (€)': rate,
         'NK-Quote (%)': e.user.overheadPercent,
         'Lohnkosten (€)': parseFloat(cost.toFixed(2)),
       }

@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation'
 import bcrypt from 'bcryptjs'
 import { randomBytes } from 'crypto'
 import { prisma } from '@/lib/db'
+import { recordWageChange } from '@/lib/wage'
 import { getSession } from '@/app/actions/auth'
 import { isAdmin, isSuperAdmin } from '@/lib/session'
 import { sendInviteEmail } from '@/lib/email/invite'
@@ -218,7 +219,9 @@ export async function updateEmployee(id: string, formData: FormData) {
 
   // Vergangene Jahre einfrieren, bevor Anspruch/Eintritt sich ändern (stabile Urlaubshistorie)
   await freezePastYears(id)
+  const before = await prisma.user.findUnique({ where: { id }, select: { hourlyRate: true } })
   await prisma.user.update({ where: { id }, data })
+  if (before) await recordWageChange(id, before.hourlyRate, hourlyRate)
 
   // Admin hat beim Speichern bestätigt, dass das (neue/geänderte) Austrittsdatum
   // ans Lohnbüro gemeldet werden soll (Confirm-Dialog in EmployeeForm). Ergebnis

@@ -1,3 +1,4 @@
+import { loadWageHistory, rateAt } from '@/lib/wage'
 import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, addMonths, setDate, startOfDay, endOfDay, parseISO, getISOWeek, getMonth, getYear } from 'date-fns'
 import { de } from 'date-fns/locale'
 import { prisma } from '@/lib/db'
@@ -62,7 +63,7 @@ export default async function CostsPage({ searchParams }: Props) {
         userId: { not: null },
         ...(sp.locationId ? { locationId: sp.locationId } : {}),
       },
-      select: { userId: true, startTime: true, endTime: true, locationId: true },
+      select: { userId: true, date: true, startTime: true, endTime: true, locationId: true },
     }),
     // Alle MA laden – auch ausgeschiedene haben im Zeitraum Kosten verursacht.
     // Ob sie in der Tabelle erscheinen, entscheidet der Schalter (includeLeft);
@@ -104,16 +105,18 @@ export default async function CostsPage({ searchParams }: Props) {
     byUser[user.id] = { name: user.name, left, plannedHours: 0, plannedCost: 0, hours: 0, cost: 0, light: 'green' }
   }
   const rateById = new Map(users.map((u) => [u.id, { rate: u.hourlyRate, overhead: u.overheadPercent }]))
+  const wageHistory = await loadWageHistory()
+  const rateOn = (userId: string, day: string, fallback: number) => rateAt(wageHistory, userId, day, fallback)
   // Ist-Stunden aus derselben kanonischen Quelle wie Dienstplan/Freigabe/Export
   // (lib/dayHours.ts) – Stempel + Fallback für unbestempelte beendete Schichten,
   // Pausenabzüge bereits eingerechnet. Sonst laufen die Zahlen zwischen den
   // Seiten auseinander.
-  for (const dayHours of Object.values(actualUserHours)) {
+  for (const [day, dayHours] of Object.entries(actualUserHours)) {
     for (const [userId, hours] of Object.entries(dayHours)) {
       const rates = rateById.get(userId)
       if (!byUser[userId] || !rates) continue
       byUser[userId].hours += hours
-      byUser[userId].cost += calcLaborCost(hours, rates.rate, rates.overhead)
+      byUser[userId].cost += calcLaborCost(hours, rateOn(userId, day, rates.rate), rates.overhead)
     }
   }
   for (const s of shifts) {
@@ -121,7 +124,7 @@ export default async function CostsPage({ searchParams }: Props) {
     const h = shiftDurationHours(s.startTime, s.endTime)
     const r = rateById.get(s.userId)
     byUser[s.userId].plannedHours += h
-    if (r) byUser[s.userId].plannedCost += calcLaborCost(h, r.rate, r.overhead)
+    if (r) byUser[s.userId].plannedCost += calcLaborCost(h, rateOn(s.userId, s.date.toISOString().slice(0, 10), r.rate), r.overhead)
   }
   for (const [id, stats] of Object.entries(byUser)) {
     const user = users.find((u) => u.id === id)
@@ -147,12 +150,12 @@ export default async function CostsPage({ searchParams }: Props) {
   const budgetScope = budgetScopeLabel(locations)
   let budgetHours = 0
   let budgetCost = 0
-  for (const dayHours of Object.values(budgetUserHours)) {
+  for (const [day, dayHours] of Object.entries(budgetUserHours)) {
     for (const [userId, hours] of Object.entries(dayHours)) {
       const r = rateById.get(userId)
       if (!r || !byUser[userId]) continue
       budgetHours += hours
-      budgetCost += calcLaborCost(hours, r.rate, r.overhead)
+      budgetCost += calcLaborCost(hours, rateOn(userId, day, r.rate), r.overhead)
     }
   }
   const budgetPlanShifts = !showBudget
@@ -160,7 +163,7 @@ export default async function CostsPage({ searchParams }: Props) {
     : sp.locationId
       ? await prisma.shift.findMany({
           where: { date: { gte: from, lte: to }, status: { not: 'CANCELLED' }, userId: { not: null } },
-          select: { userId: true, startTime: true, endTime: true, locationId: true },
+          select: { userId: true, date: true, startTime: true, endTime: true, locationId: true },
         })
       : shifts
   let budgetPlannedHours = 0
@@ -170,7 +173,7 @@ export default async function CostsPage({ searchParams }: Props) {
     const h = shiftDurationHours(s.startTime, s.endTime)
     const r = rateById.get(s.userId)
     budgetPlannedHours += h
-    if (r) budgetPlannedCost += calcLaborCost(h, r.rate, r.overhead)
+    if (r) budgetPlannedCost += calcLaborCost(h, rateOn(s.userId, s.date.toISOString().slice(0, 10), r.rate), r.overhead)
   }
   const lightDot = { green: 'bg-green-500', yellow: 'bg-yellow-500', red: 'bg-red-500' }
 

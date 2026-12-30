@@ -1,3 +1,5 @@
+import WageHistoryCard from '@/components/admin/WageHistoryCard'
+import { loadWageHistory, rateAt } from '@/lib/wage'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { IconBrain } from '@tabler/icons-react'
@@ -67,6 +69,7 @@ export default async function EmployeeDetailPage({ params, searchParams }: Props
   ])
   if (!user) notFound()
 
+  const wageHistory = await loadWageHistory()
   const yearHours = Object.values(yearUserHours).reduce((sum, day) => sum + (day[id] ?? 0), 0)
 
   const vacationYears = buildVacationYears(user, vacations, balances)
@@ -116,7 +119,10 @@ export default async function EmployeeDetailPage({ params, searchParams }: Props
     monthLabel: format(today, 'LLLL', { locale: de }),
     yearLabel: yearStr,
     yearHours,
-    yearCost: calcLaborCost(yearHours, user.hourlyRate, user.overheadPercent),
+    yearCost: Object.entries(yearUserHours).reduce(
+      (sum, [day, h]) => sum + calcLaborCost(h[id] ?? 0, rateAt(wageHistory, id, day, user.hourlyRate), user.overheadPercent),
+      0,
+    ),
     vacationRemaining: year ? year.remaining : null,
     vacationEntitlement: year ? year.entitlement : null,
     vacationPending: year ? year.pending : 0,
@@ -195,6 +201,14 @@ export default async function EmployeeDetailPage({ params, searchParams }: Props
           }
         />
       </div>
+
+      <WageHistoryCard
+        userId={user.id}
+        today={todayStr}
+        entries={(await prisma.wageHistory.findMany({ where: { userId: id }, orderBy: { validFrom: 'asc' } })).map((w) => ({
+          id: w.id, validFrom: w.validFrom, hourlyRate: w.hourlyRate, note: w.note,
+        }))}
+      />
 
       <EmployeeDetailTabs
         userId={user.id}
